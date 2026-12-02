@@ -26,6 +26,9 @@
 #include "painter.h"
 #include "texturemanager.h"
 #include <framework/core/logger.h>
+#include <framework/platform/platformwindow.h>
+
+#include <cstdlib>
 
 Graphics g_graphics;
 
@@ -33,6 +36,37 @@ inline std::string_view glString(GLenum name) {
     const GLubyte* str = glGetString(name);
     return str ? reinterpret_cast<const char*>(str) : "";
 }
+
+#ifndef OPENGL_ES
+namespace
+{
+    bool hasRequiredGlEntryPoints()
+    {
+        return GLEW_VERSION_2_0
+            && glCreateProgram && glDeleteProgram && glCreateShader && glDeleteShader
+            && glShaderSource && glCompileShader && glGetShaderiv && glGetShaderInfoLog
+            && glAttachShader && glDetachShader && glLinkProgram && glGetProgramiv
+            && glUseProgram && glBindAttribLocation && glGetAttribLocation && glGetUniformLocation
+            && glUniform1i && glUniform1f && glUniform2f && glUniform3f && glUniform4f
+            && glUniformMatrix2fv && glUniformMatrix3fv
+            && glVertexAttribPointer && glEnableVertexAttribArray && glDisableVertexAttribArray
+            && glActiveTexture && glBlendFuncSeparate && glBlendEquation
+            && glGenFramebuffers && glDeleteFramebuffers && glBindFramebuffer
+            && glFramebufferTexture2D && glCheckFramebufferStatus && glGenerateMipmap;
+    }
+
+    [[noreturn]] void exitUnsupportedOpenGL(const std::string_view renderer, const std::string_view version)
+    {
+        const auto message = fmt::format(
+            "OpenGL 2.0 or newer is required; use the DirectX build.\n\nDetected: OpenGL {} ({})",
+            version.empty() ? "unknown" : version, renderer.empty() ? "unknown renderer" : renderer);
+        g_logger.error(message);
+        g_window.displayFatalError(message);
+        // std::exit runs static destructors against a half-initialized app and aborts with 0xC0000409.
+        std::_Exit(EXIT_SUCCESS);
+    }
+}
+#endif
 
 void Graphics::init()
 {
@@ -55,7 +89,7 @@ void Graphics::init()
     // init GL extensions
     const GLenum err = glewInit();
     if (err != GLEW_OK)
-        g_logger.fatal("Unable to init GLEW: {}", glString(err));
+        g_logger.fatal("Unable to init GLEW: {}", reinterpret_cast<const char*>(glewGetErrorString(err)));
 
     // overwrite framebuffer API if needed
     if (GLEW_EXT_framebuffer_object && !GLEW_ARB_framebuffer_object) {
@@ -66,6 +100,9 @@ void Graphics::init()
         glCheckFramebufferStatus = glCheckFramebufferStatusEXT;
         glGenerateMipmap = glGenerateMipmapEXT;
     }
+
+    if (!hasRequiredGlEntryPoints())
+        exitUnsupportedOpenGL(m_renderer, m_version);
 #endif
 
     // blending is always enabled
