@@ -951,8 +951,16 @@ function EnterGame.setUniqueServer(host, port, protocol, windowWidth, windowHeig
     -- this is for the client_bottommenu module
     -- it needs images of outfits
     -- so it can display the boosted creature
-    g_game.setClientVersion(clientVersion)
-    g_game.setProtocolVersion(g_game.getClientProtocolVersion(clientVersion))
+    local hasAssets = true
+    if clientVersion >= 1281 and modules.client_assets and modules.client_assets.isClientVersionInstalled then
+        hasAssets = modules.client_assets.isClientVersionInstalled(clientVersion)
+    elseif clientVersion >= 1281 then
+        hasAssets = g_resources.fileExists(string.format('/data/things/%d/catalog-content.json', clientVersion))
+    end
+    if hasAssets then
+        g_game.setClientVersion(clientVersion)
+        g_game.setProtocolVersion(g_game.getClientProtocolVersion(clientVersion))
+    end
 end
 
 function EnterGame.setServerInfo(message)
