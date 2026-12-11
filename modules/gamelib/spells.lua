@@ -537,6 +537,18 @@ function Spells.filterSpellsByGroups(spells, groups)
 end
 
 function Spells.getCooldownByGroup(spellData, groupId)
+    if not spellData or spellData.group == nil then
+        return nil
+    end
+    if type(spellData.group) == 'number' then
+        if spellData.group == groupId then
+            return spellData.exhaustion or 0
+        end
+        return nil
+    end
+    if type(spellData.group) ~= 'table' then
+        return nil
+    end
     local keys = {}
     for k in pairs(spellData.group) do
         table.insert(keys, k)
@@ -553,6 +565,9 @@ function Spells.getCooldownByGroup(spellData, groupId)
 end
 
 function Spells.getCooldownBySecondaryGroup(spellData, groupId)
+    if not spellData or type(spellData.group) ~= 'table' then
+        return nil
+    end
     local keys = {}
     for k in pairs(spellData.group) do
         table.insert(keys, k)
@@ -569,6 +584,15 @@ function Spells.getCooldownBySecondaryGroup(spellData, groupId)
 end
 
 function Spells.getGroupIds(spell)
+    if not spell or spell.group == nil then
+        return {}
+    end
+    if type(spell.group) == 'number' then
+        return { spell.group }
+    end
+    if type(spell.group) ~= 'table' then
+        return {}
+    end
     local groups = {}
     for k, _ in pairs(spell.group) do
         table.insert(groups, k)
@@ -577,6 +601,15 @@ function Spells.getGroupIds(spell)
 end
 
 function Spells.getPrimaryGroup(spell)
+    if not spell or spell.group == nil then
+        return -1
+    end
+    if type(spell.group) == 'number' then
+        return spell.group
+    end
+    if type(spell.group) ~= 'table' then
+        return -1
+    end
     local indexes = {}
     for k in pairs(spell.group) do
         table.insert(indexes, k)
