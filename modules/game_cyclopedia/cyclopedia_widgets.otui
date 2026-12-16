@@ -14,6 +14,7 @@ HouseBidArea < UIWidget
     margin-top: 2
   TextEdit
     id: textEdit
+    max-length: 11
     size: 100 16
     text-align: right
     anchors.top: parent.top
@@ -28,6 +29,8 @@ HouseBidArea < UIWidget
     margin-top: 3
     margin-left: 5
   UIWidget
+    id: bidHelp
+    visible: false
     anchors.right: parent.right
     anchors.top: prev.top
     image-source: /images/icons/show_gui_help_grey
@@ -92,7 +95,7 @@ House < UICheckBox
     image-source: /game_cyclopedia/images/icon_gold
   Panel
     id: icons
-    height: 12
+    height: 13
     anchors.verticalCenter: prev.verticalCenter
     anchors.left: prev.right
     anchors.right: parent.right

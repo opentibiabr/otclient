@@ -143,6 +143,37 @@ void Tile::draw(const MapPosInfo& mapRect, const Point& dest, const int flags, L
     drawAttachedParticlesEffect(dest);
 }
 
+void Tile::drawPreview(const Point& dest, const int flags)
+{
+    uint8_t drawElevation = 0;
+    size_t index = 0;
+
+    // Keep the same per-tile layers as Tile::draw. In particular, walls and
+    // doors must retain their normal ground/bottom/common/top order.
+    for (; index < m_things.size(); ++index) {
+        const auto& thing = m_things[index];
+        if (!thing->isGround() && !thing->isGroundBorder())
+            break;
+        drawThing(thing, dest, flags, drawElevation);
+    }
+
+    for (; index < m_things.size() && m_things[index]->isOnBottom(); ++index)
+        drawThing(m_things[index], dest, flags, drawElevation);
+
+    for (auto it = m_things.rbegin(); it != m_things.rend(); ++it) {
+        if ((*it)->isCommon())
+            drawThing(*it, dest, flags, drawElevation);
+    }
+
+    // Tile::drawTop resets elevation before drawing top items. Keep preview
+    // wall corners and other top-layer sprites anchored to the tile as well.
+    drawElevation = 0;
+    for (const auto& thing : m_things) {
+        if (thing->isOnTop())
+            drawThing(thing, dest, flags, drawElevation);
+    }
+}
+
 void Tile::drawLight(const MapPosInfo& mapRect, const Point& dest, LightView* lightView) {
     uint8_t drawElevation = 0;
 
@@ -285,6 +316,16 @@ void Tile::updateThingStackPos() {
 // Redo Stack Position System
 void Tile::addThing(const ThingPtr& thing, int stackPos)
 {
+    addThingInternal(thing, stackPos, false);
+}
+
+void Tile::addPreviewThing(const ThingPtr& thing)
+{
+    addThingInternal(thing, -2, true);
+}
+
+void Tile::addThingInternal(const ThingPtr& thing, int stackPos, const bool preview)
+{
     if (!thing)
         return;
 
@@ -354,7 +395,8 @@ void Tile::addThing(const ThingPtr& thing, int stackPos)
     } else if (stackPos > static_cast<int>(size))
         stackPos = size;
 
-    markHighlightedThing(Color::white);
+    if (!preview)
+        markHighlightedThing(Color::white);
 
     m_things.insert(m_things.begin() + stackPos, thing);
 
@@ -362,18 +404,22 @@ void Tile::addThing(const ThingPtr& thing, int stackPos)
 
     setThingFlag(thing);
 
-    if (size > g_gameConfig.getTileMaxThings())
+    if (!preview && size > g_gameConfig.getTileMaxThings())
         removeThing(m_things[g_gameConfig.getTileMaxThings()]);
 
     updateThingStackPos();
     thing->setPosition(m_position, stackPos);
-    thing->onAppear();
+    if (!preview)
+        thing->onAppear();
 
     updateElevation(thing, m_drawElevation);
-    checkForDetachableThing();
 
-    if (g_game.isTileThingLuaCallbackEnabled())
-        callLuaField("onAddThing", thing);
+    // Preview tiles are detached from the game map and do not emit live events.
+    if (!preview) {
+        checkForDetachableThing();
+        if (g_game.isTileThingLuaCallbackEnabled())
+            callLuaField("onAddThing", thing);
+    }
 }
 
 // TODO: Need refactoring

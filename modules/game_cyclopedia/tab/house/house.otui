@@ -1,3 +1,7 @@
+UIHousePreview < UIWidget
+  __class: UIHousePreview
+  clipping: true
+
 UIWidget
   id: Cat5
   anchors.fill: parent
@@ -72,46 +76,6 @@ UIWidget
     margin-top: 8
     margin-bottom: 8
     UIWidget
-    //MapRose
-      id: MapBorder
-      anchors.top: parent.top
-      anchors.right: parent.right
-      //image-source: /game_cyclopedia/images/map_borders/automap-rose-idle
-      margin-right: 10
-      margin-top: 50
-      visible: false
-    UIWidget
-      id: LayerIndicator
-      anchors.right: MapBorder.right
-      anchors.top: MapBorder.bottom
-      margin-top: 5
-      margin-right: 5
-      size: 14 67
-      //image-source: /game_cyclopedia/images/map_layers
-      image-rect: 0 0 14 67
-      image-clip: 112 0 14 67
-      visible: false
-    VerticalSeparator
-      id: LayerLine
-      anchors.top: LayerIndicator.top
-      anchors.bottom: LayerIndicator.bottom
-      anchors.left: LayerIndicator.right
-      margin-left: 5
-      visible: false
-    VerticalScrollBar
-      id: LayerScrollbar
-      anchors.top: LayerIndicator.top
-      anchors.bottom: LayerIndicator.bottom
-      anchors.left: LayerIndicator.right
-      margin-left: -1
-      margin-top: -16
-      margin-bottom: -16
-      step: 1
-      minimum: 1
-      maximum: 300
-      image-source: none
-      visible: false
-    UIWidget
       id: MapViewbase
       size: 188 212
       anchors.top: parent.top
@@ -135,43 +99,85 @@ UIWidget
         margin: 1
         background-color: black
         Label
+          id: message
           !text: tr('No house selected')
           color: #C0C0C0
           text-auto-resize: true
           anchors.centerIn: parent
-      UIWidget
+      UIHousePreview
         id: houseImage
         anchors.fill: parent
         margin: 1
         visible: false
+        @onPreviewFloorChange: modules.game_cyclopedia.Cyclopedia.updateHousePreviewNavigation()
     UIWidget
-      id: ZoomOutButton
-      anchors.left: MapBorder.left
-      anchors.top: MapBorder.bottom
+      id: HouseNavigation
+      size: 46 146
+      anchors.top: parent.top
+      anchors.left: MapViewbase.right
+      margin-top: 8
       margin-left: 3
-      margin-top: 11
-      //image-source: /game_cyclopedia/images/button_zoommin
       visible: false
-      $pressed:
-        //image-source: /game_cyclopedia/images/button_zoommin_pressed
-    UIWidget
-      id: ZoomInButton
-      anchors.left: ZoomOutButton.left
-      anchors.top: ZoomOutButton.bottom
-      margin-top: 2
-      //image-source: /game_cyclopedia/images/button_zoomout
-      visible: false
-      $pressed:
-        //image-source: /game_cyclopedia/images/button_zoomout_pressed
-    UIWidget
-      id: MapButton
-      anchors.left: ZoomInButton.left
-      anchors.top: ZoomInButton.bottom
-      margin-top: 2
-      //image-source: /game_cyclopedia/images/button_cyclopediamap
-      visible: false
-      $pressed:
-        //image-source: /game_cyclopedia/images/button_cyclopediamap_pressed
+      UIWidget
+        id: rose
+        size: 43 43
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        tooltip: Map navigation
+        image-source: /images/automap/automap_rose
+        image-clip: 0 0 43 43
+      UIWidget
+        id: zoomOut
+        size: 20 20
+        anchors.left: parent.left
+        anchors.top: rose.bottom
+        margin-top: 5
+        image-source: /images/automap/automap_buttons
+        image-clip: 0 20 20 20
+        @onClick: modules.game_cyclopedia.Cyclopedia.zoomHousePreview(-1)
+        $pressed:
+          image-clip: 20 20 20 20
+      UIWidget
+        id: zoomIn
+        size: 20 20
+        anchors.left: parent.left
+        anchors.top: zoomOut.bottom
+        margin-top: 2
+        image-source: /images/automap/automap_buttons
+        image-clip: 0 40 20 20
+        @onClick: modules.game_cyclopedia.Cyclopedia.zoomHousePreview(1)
+        $pressed:
+          image-clip: 20 40 20 20
+      UIWidget
+        id: showOnMap
+        size: 20 20
+        anchors.left: zoomIn.left
+        anchors.top: zoomIn.bottom
+        margin-top: 2
+        image-source: /images/automap/automap_buttons
+        image-clip: 0 0 20 20
+        tooltip: Show on map
+        @onClick: modules.game_cyclopedia.Cyclopedia.showHouseOnMap()
+        $pressed:
+          image-clip: 20 0 20 20
+      UIWidget
+        id: floor
+        size: 14 67
+        anchors.left: zoomOut.right
+        anchors.top: zoomOut.top
+        margin-left: 5
+        image-source: /images/automap/automap_indicator_maplayers
+        image-clip: 98 0 14 67
+        UIWidget
+          id: mark
+          anchors.left: parent.right
+          anchors.top: parent.top
+          margin-top: 28
+          image-source: /images/automap/automap_indicator_slider_left
+          phantom: true
+        UIWidget
+          id: layerInput
+          anchors.fill: parent
     Label
       id: AuctionLabel
       anchors.left: MapViewbase.left
@@ -187,7 +193,9 @@ UIWidget
       anchors.top: AuctionLabel.bottom
       margin-top: 3
       !text: tr('There is no bid so far.\nBe the first to bid on this house.')
-      text-auto-resize: true
+      width: 234
+      text-wrap: true
+      text-vertical-auto-resize: true
     Label
       id: subAuctionLabel
       anchors.left: MapViewbase.left
@@ -270,7 +278,7 @@ UIWidget
       visible: false
     Panel
       id: icons
-      height: 12
+      height: 13
       anchors.verticalCenter: AuctionLabel.verticalCenter
       anchors.left: AuctionLabel.right
       anchors.right: parent.right
@@ -586,8 +594,11 @@ UIWidget
       anchors.verticalCenter: month.verticalCenter
       //image-source: /images/icons/show_gui_help_grey
     Label
+      id: moveOutNotice
       !text: tr('All items you have left in the house will be automatically\nsent to your inbox.')
-      text-auto-resize: true
+      width: 380
+      text-wrap: true
+      text-vertical-auto-resize: true
       anchors.top: prev.bottom
       anchors.left: parent.left
       margin-top: 10
@@ -789,6 +800,7 @@ UIWidget
       margin-top: 3
     TextEdit
       id: owner
+      max-length: 29
       size: 193 16
       anchors.top: prev.top
       anchors.left: prev.right
@@ -819,6 +831,7 @@ UIWidget
       margin-top: 3
     TextEdit
       id: price
+      max-length: 11
       size: 100 16
       text-align: right
       anchors.top: prev.top
@@ -832,12 +845,24 @@ UIWidget
       margin-left: 5
       image-source: /game_cyclopedia/images/icon_gold
     Label
+      id: transferNotice
       !text: tr('Please remeber to take your personal belongings out of\nthe house before you move out. Items remaining in the\nhouse become the property of the new owner after the transfer.\nThe only exception are items which have been purchased\nin the Store. They will be sent yo your inbox.')
-      text-auto-resize: true
+      width: 380
+      text-wrap: true
+      text-vertical-auto-resize: true
       anchors.top: prev.bottom
       anchors.left: parent.left
       margin-top: 10
       color: #C0C0C0
+    CheckBox
+      id: guildHallConfirmed
+      anchors.top: prev.bottom
+      anchors.left: parent.left
+      margin-top: 8
+      !text: tr('I have read the guildhall transfer information')
+      text-auto-resize: true
+      color: #C0C0C0
+      visible: false
   UIWidget
     id: cancelHouseTransferArea
     !text: tr('Cancel House Transfer')
@@ -1202,8 +1227,11 @@ UIWidget
       margin-left: 5
       image-source: /game_cyclopedia/images/icon_gold
     Label
+      id: acceptNotice
       !text: tr('Make sure to have enough gold in your bank account to\npay the costs for this house transfer and the next rent.\nRemember to edit the door rights as only the guest list\nwill be reset after the transfer!')
-      text-auto-resize: true
+      width: 380
+      text-wrap: true
+      text-vertical-auto-resize: true
       anchors.top: prev.bottom
       anchors.left: parent.left
       margin-top: 10
@@ -1387,8 +1415,11 @@ UIWidget
       margin-left: 5
       image-source: /game_cyclopedia/images/icon_gold
     Label
+      id: rejectNotice
       !text: tr('Reject the transfer if you do not want the house\ntransferred to you.')
-      text-auto-resize: true
+      width: 380
+      text-wrap: true
+      text-vertical-auto-resize: true
       anchors.top: prev.bottom
       anchors.left: parent.left
       margin-top: 10

@@ -250,6 +250,18 @@ MainWindow
     color: #C0C0C0
     enabled: false
     @onClick: toggleBack()
+  Button
+    id: HouseRefreshButton
+    size: 50 20
+    anchors.bottom: parent.bottom
+    anchors.right: BackButton.left
+    margin-right: 10
+    !text: tr('Refresh')
+    text-offset: 0 -1
+    color: #C0C0C0
+    visible: false
+    @onClick: modules.game_cyclopedia.Cyclopedia.houseRefresh()
+
   HorizontalSeparator
     id: BottomSep
     anchors.bottom: CloseButton.top

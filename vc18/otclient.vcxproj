@@ -402,6 +402,7 @@
     <ClCompile Include="..\src\client\uigraph.cpp" />
     <ClCompile Include="..\src\client\uiitem.cpp" />
     <ClCompile Include="..\src\client\uimap.cpp" />
+    <ClCompile Include="..\src\client\uihousepreview.cpp" />
     <ClCompile Include="..\src\client\uimapanchorlayout.cpp" />
     <ClCompile Include="..\src\client\uiminimap.cpp" />
     <ClCompile Include="..\src\client\uimissile.cpp" />
@@ -599,6 +600,7 @@
     <ClInclude Include="..\src\client\uigraph.h" />
     <ClInclude Include="..\src\client\uiitem.h" />
     <ClInclude Include="..\src\client\uimap.h" />
+    <ClInclude Include="..\src\client\uihousepreview.h" />
     <ClInclude Include="..\src\client\uimapanchorlayout.h" />
     <ClInclude Include="..\src\client\uiminimap.h" />
     <ClInclude Include="..\src\client\uimissile.h" />

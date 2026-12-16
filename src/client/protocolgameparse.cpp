@@ -5175,21 +5175,24 @@ void ProtocolGame::parseMonkData(const InputMessagePtr& msg) {
 
 void ProtocolGame::parseCyclopediaHouseAuctionMessage(const InputMessagePtr& msg)
 {
-    msg->getU32(); // houseId
+    const uint32_t houseId = msg->getU32();
     const uint8_t typeValue = msg->getU8();
-    if (typeValue == 1) {
-        msg->getU8(); // 0x00
+    uint8_t result = msg->getU8();
+    // A bid success has a zero marker followed by its result. A nonzero
+    // byte is already an error code, including code 1.
+    const bool hasBidResult = typeValue == 1 && result == 0;
+    if (hasBidResult) {
+        result = msg->getU8();
     }
-    msg->getU8(); // index
-    // TO-DO Lua - Otui
+    g_lua.callGlobalField("g_game", "onCyclopediaHouseAuctionResult", houseId, typeValue, result, hasBidResult);
 }
 
 void ProtocolGame::parseCyclopediaHousesInfo(const InputMessagePtr& msg)
 {
-    msg->getU32(); // houseClientId
+    const uint32_t houseClientId = msg->getU32();
     msg->getU8(); // 0x00
 
-    msg->getU8(); // accountHouseCount
+    const uint8_t accountHouseCount = msg->getU8();
 
     msg->getU8(); // 0x00
 
@@ -5201,90 +5204,142 @@ void ProtocolGame::parseCyclopediaHousesInfo(const InputMessagePtr& msg)
     msg->getU8(); // 0x01
     msg->getU32(); // houseClientId
 
-    const uint16_t housesList = msg->getU16(); // g_game().map.houses.getHouses()
-    for (auto i = 0; i < housesList; ++i) {
-        msg->getU32(); // getClientId
+    const uint16_t housesCount = msg->getU16();
+    std::vector<uint32_t> houseClientIds;
+    houseClientIds.reserve(housesCount);
+    for (uint16_t i = 0; i < housesCount; ++i) {
+        houseClientIds.emplace_back(msg->getU32());
     }
-    // TO-DO Lua // Otui
+    g_lua.callGlobalField("g_game", "onCyclopediaHousesInfo", houseClientId, accountHouseCount, houseClientIds);
 }
 
 void ProtocolGame::parseCyclopediaHouseList(const InputMessagePtr& msg)
 {
-    const uint16_t housesCount = msg->getU16(); // housesCount
-    for (auto i = 0; i < housesCount; ++i) {
-        msg->getU32(); // clientId
-        msg->getU8(); // 0x00 = Renovation, 0x01 = Available
+    const uint16_t housesCount = msg->getU16();
+    g_lua.createTable(housesCount, 0);
+    for (uint16_t i = 0; i < housesCount; ++i) {
+        g_lua.createTable(0, 16);
+        const uint32_t clientId = msg->getU32();
+        g_lua.pushInteger(clientId);
+        g_lua.setField("houseId");
+        const auto isAvailable = static_cast<bool>(msg->getU8());
+        g_lua.pushBoolean(isAvailable);
+        g_lua.setField("isAvailable");
 
         const auto type = static_cast<Otc::CyclopediaHouseState_t>(msg->getU8());
+        g_lua.pushInteger(static_cast<uint8_t>(type));
+        g_lua.setField("state");
         switch (type) {
             case Otc::CYCLOPEDIA_HOUSE_STATE_AVAILABLE: {
                 std::string bidderName = msg->getString();
                 const auto isBidder = static_cast<bool>(msg->getU8());
-                msg->getU8(); // disableIndex
+                const uint8_t disableIndex = msg->getU8();
+                g_lua.pushString(bidderName);
+                g_lua.setField("bidName");
+                g_lua.pushBoolean(isBidder);
+                g_lua.setField("isYourBid");
+                g_lua.pushInteger(disableIndex);
+                g_lua.setField("canBid");
 
                 if (!bidderName.empty()) {
-                    msg->getU32(); // bidEndDate
-                    msg->getU64(); // highestBid
+                    g_lua.pushInteger(msg->getU32());
+                    g_lua.setField("bidEnd");
+                    g_lua.pushNumber(static_cast<double>(msg->getU64()));
+                    g_lua.setField("highestBid");
                     if (isBidder) {
-                        msg->getU64(); // bidHolderLimit
+                        g_lua.pushNumber(static_cast<double>(msg->getU64()));
+                        g_lua.setField("bidHolderLimit");
                     }
                 }
                 break;
             }
             case Otc::CYCLOPEDIA_HOUSE_STATE_RENTED: {
-                msg->getString(); // ownerName
-                msg->getU32(); // paidUntil
+                g_lua.pushString(msg->getString());
+                g_lua.setField("owner");
+                g_lua.pushInteger(msg->getU32());
+                g_lua.setField("paidUntil");
 
                 const auto isRented = static_cast<bool>(msg->getU8());
+                g_lua.pushBoolean(isRented);
+                g_lua.setField("isYourOwner");
                 if (isRented) {
-                    msg->getU8(); // unknown
-                    msg->getU8(); // unknown
+                    g_lua.pushInteger(msg->getU8());
+                    g_lua.setField("rentedActionCode1");
+                    g_lua.pushInteger(msg->getU8());
+                    g_lua.setField("rentedActionCode2");
                 }
                 break;
             }
             case Otc::CYCLOPEDIA_HOUSE_STATE_TRANSFER: {
-                msg->getString(); // ownerName
-                msg->getU32(); // paidUntil
+                g_lua.pushString(msg->getString());
+                g_lua.setField("owner");
+                g_lua.pushInteger(msg->getU32());
+                g_lua.setField("paidUntil");
                 const auto isOwner = static_cast<bool>(msg->getU8());
+                g_lua.pushBoolean(isOwner);
+                g_lua.setField("isYourOwner");
                 if (isOwner) {
-                    msg->getU8(); // unknown
-                    msg->getU8(); // unknown
+                    g_lua.pushInteger(msg->getU8());
+                    g_lua.setField("ownerActionCode1");
+                    g_lua.pushInteger(msg->getU8());
+                    g_lua.setField("ownerActionCode2");
                 }
-                msg->getU32(); // bidEndDate
-                msg->getString(); // bidderName
-                msg->getU8(); // unknown
-                msg->getU64(); // internalBid
+                g_lua.pushInteger(msg->getU32());
+                g_lua.setField("transferTime");
+                g_lua.pushString(msg->getString());
+                g_lua.setField("transferName");
+                g_lua.pushInteger(msg->getU8());
+                g_lua.setField("transferFlag");
+                g_lua.pushNumber(static_cast<double>(msg->getU64()));
+                g_lua.setField("transferValue");
 
                 const auto isNewOwner = static_cast<bool>(msg->getU8());
+                g_lua.pushBoolean(isNewOwner);
+                g_lua.setField("isTransferOwner");
                 if (isNewOwner) {
-                    msg->getU8(); // acceptTransferError
-                    msg->getU8(); // rejectTransferError
+                    g_lua.pushInteger(msg->getU8());
+                    g_lua.setField("canAcceptTransfer");
+                    g_lua.pushInteger(msg->getU8());
+                    g_lua.setField("rejectTransferError");
                 }
 
                 if (isOwner) {
-                    msg->getU8(); // cancelTransferError
+                    g_lua.pushInteger(msg->getU8());
+                    g_lua.setField("cancelTransferError");
                 }
                 break;
             }
             case Otc::CYCLOPEDIA_HOUSE_STATE_MOVEOUT: {
-                msg->getString(); // ownerName
-                msg->getU32(); // paidUntil
+                g_lua.pushString(msg->getString());
+                g_lua.setField("owner");
+                g_lua.pushInteger(msg->getU32());
+                g_lua.setField("paidUntil");
 
                 const auto isOwner = static_cast<bool>(msg->getU8());
+                g_lua.pushBoolean(isOwner);
+                g_lua.setField("isYourOwner");
                 if (isOwner) {
-                    msg->getU8(); // unknown
-                    msg->getU8(); // unknown
-                    msg->getU32(); // bidEndDate
-                    msg->getU8(); // unknown
+                    g_lua.pushInteger(msg->getU8());
+                    g_lua.setField("moveOutActionCode1");
+                    g_lua.pushInteger(msg->getU8());
+                    g_lua.setField("moveOutActionCode2");
+                    g_lua.pushInteger(msg->getU32());
+                    g_lua.setField("moveOutTime");
+                    g_lua.pushInteger(msg->getU8());
+                    g_lua.setField("cancelMoveOutError");
                 } else {
-                    msg->getU32(); // bidEndDate
+                    g_lua.pushInteger(msg->getU32());
+                    g_lua.setField("moveOutTime");
                 }
 
                 break;
             }
         }
+        g_lua.rawSeti(i + 1);
     }
-    // TO-DO Lua - Otui
+    g_lua.getGlobalField("g_game", "onCyclopediaHouseList");
+    g_lua.insert(-2);
+    g_lua.signalCall(1, 0);
 }
 
 void ProtocolGame::parseSupplyStash(const InputMessagePtr& msg)
