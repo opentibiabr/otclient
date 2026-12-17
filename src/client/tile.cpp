@@ -361,7 +361,8 @@ void Tile::addThingInternal(const ThingPtr& thing, int stackPos, const bool prev
         return;
     }
 
-    const uint8_t size = m_things.size();
+    // Preview tiles skip the live tile cap, so the count can exceed 255
+    const int size = static_cast<int>(m_things.size());
 
     // priority                                    854
     // 0 - ground,                        -->      -->
