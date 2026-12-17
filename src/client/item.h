@@ -121,6 +121,9 @@ public:
     bool isItem() const override { return true; }
 
     void updatePatterns();
+    // Same as updatePatterns(), but hangable items take their wall hooks from the given tile
+    // instead of the game map tile at their position (used by detached preview tiles)
+    void updatePatterns(const Tile* tile);
     int calculateAnimationPhase();
     int getExactSize(const int layer = 0, int /*xPattern*/ = 0, int /*yPattern*/ = 0, int /*zPattern*/ = 0, int /*animationPhase*/ = 0) override {
         return Thing::getExactSize(layer, m_numPatternX, m_numPatternY, m_numPatternZ, calculateAnimationPhase());

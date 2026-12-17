@@ -91,7 +91,7 @@ void Minimap::clean()
         m_tileBlocks[i].clear();
 }
 
-void Minimap::draw(const Rect& screenRect, const Position& mapCenter, const float scale, const Color& color)
+void Minimap::draw(const Rect& screenRect, const Position& mapCenter, const float scale, const Color& color, const Point& offset)
 {
     if (screenRect.isEmpty())
         return;
@@ -103,9 +103,19 @@ void Minimap::draw(const Rect& screenRect, const Position& mapCenter, const floa
     g_drawPool.addFilledRect(screenRect, color);
 
     if (MMBLOCK_SIZE * scale > 1 && mapCenter.isMapPosition()) {
-        const auto& blockOff = getBlockOffset(mapRect.topLeft());
+        auto blockOff = getBlockOffset(mapRect.topLeft());
         const auto& off = Point((mapRect.size() * scale).toPoint() - screenRect.size().toPoint()) / 2;
-        const auto& start = screenRect.topLeft() - (mapRect.topLeft() - blockOff) * scale - off;
+        auto start = screenRect.topLeft() - (mapRect.topLeft() - blockOff) * scale - off + offset;
+        // A positive offset uncovers the left or top edge: start one block earlier there
+        const int blockPixels = static_cast<int>(MMBLOCK_SIZE * scale);
+        while (offset.x > 0 && start.x > screenRect.left()) {
+            blockOff.x -= MMBLOCK_SIZE;
+            start.x -= blockPixels;
+        }
+        while (offset.y > 0 && start.y > screenRect.top()) {
+            blockOff.y -= MMBLOCK_SIZE;
+            start.y -= blockPixels;
+        }
 
         for (int_fast32_t y = blockOff.y, ys = start.y; ys < screenRect.bottom(); y += MMBLOCK_SIZE, ys += MMBLOCK_SIZE * scale) {
             if (y < 0 || y >= 65536)
