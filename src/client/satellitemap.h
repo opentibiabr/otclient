@@ -106,10 +106,14 @@ private:
         int originX, originY, width, height;
         TexturePtr  texture;    // nullptr until first successful load
         bool        loadFailed{ false }; // set on first load failure; skips retries
+        int         lod{ 32 };
+        bool        nativeExtent{ true }; // false: the extent was guessed from the filename
     };
 
     // Selects the best LOD for a given scale (pixels per tile).
     static int pickLod(float scale);
+    // Sizes a filename-placed chunk to its decoded image once the texture is loaded.
+    static void fitChunkExtent(ChunkInfo& info);
 
     // Loads and decompresses a single chunk file, returning its texture.
     // Returns nullptr on failure (file missing, corrupt, etc.).
@@ -136,7 +140,7 @@ private:
 
     // File-scan cache: built once per directory, reused by every loadFloors() call.
     // isSatellite=true → satellite-* file; false → minimap-* file.
-    struct ScannedFile { ChunkKey key; std::string path; int originX, originY, width, height; bool isSatellite; };
+    struct ScannedFile { ChunkKey key; std::string path; int originX, originY, width, height; bool isSatellite; bool nativeExtent; };
     std::vector<ScannedFile> m_fileCache;
     std::string              m_fileCacheDir;
 };

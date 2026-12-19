@@ -45,7 +45,8 @@ public:
     void panPreviewPixels(int x, int y);
     void centerPreview();
     void resetPreviewNavigation();
-    void addPreviewTile(int index, const std::vector<int>& itemIds, const std::vector<int>& subTypes, const std::vector<int>& subTypeKinds, int floor);
+    // Returns whether the tile had anything drawable
+    bool addPreviewTile(int index, const std::vector<int>& itemIds, const std::vector<int>& subTypes, const std::vector<int>& subTypeKinds, int floor);
 
 protected:
     bool onMouseMove(const Point& mousePos, const Point& mouseMoved) override;

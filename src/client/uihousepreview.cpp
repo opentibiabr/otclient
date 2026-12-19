@@ -488,12 +488,12 @@ void UIHousePreview::resetPreviewNavigation()
     centerPreview();
 }
 
-void UIHousePreview::addPreviewTile(const int index, const std::vector<int>& itemIds, const std::vector<int>& subTypes, const std::vector<int>& subTypeKinds, const int floor)
+bool UIHousePreview::addPreviewTile(const int index, const std::vector<int>& itemIds, const std::vector<int>& subTypes, const std::vector<int>& subTypeKinds, const int floor)
 {
     const int floorTileCount = m_width * m_height;
     if (m_width <= 0 || m_height <= 0 || floorTileCount <= 0 || index < 0 ||
         index >= floorTileCount * m_floors || floor < 0 || floor > g_gameConfig.getMapMaxZ())
-        return;
+        return false;
 
     // Match the official world-map materializer: Y advances through the
     // extent's second dimension, then X, then the floor plane. All house
@@ -502,13 +502,13 @@ void UIHousePreview::addPreviewTile(const int index, const std::vector<int>& ite
     const int x = tileIndex / m_height;
     const int y = tileIndex % m_height;
     if (!m_hasMapPosition || floor != m_mapPosition.z + index / floorTileCount)
-        return;
+        return false;
     // Item patterns depend on world coordinates. Local preview coordinates
     // select different floor and wall variants for many multi-pattern items.
     const int worldX = m_mapPosition.x + x;
     const int worldY = m_mapPosition.y + y;
     if (!m_hasMapPosition || worldX > 65535 || worldY > 65535)
-        return;
+        return false;
     auto tile = std::make_shared<Tile>(Position(worldX, worldY, static_cast<uint8_t>(floor)));
     std::vector<ItemPtr> items;
     items.reserve(itemIds.size());
@@ -545,7 +545,9 @@ void UIHousePreview::addPreviewTile(const int index, const std::vector<int>& ite
             thing->static_self_cast<Item>()->updatePatterns(tile.get());
     }
 
-    if (!tile->isEmpty()) {
+    if (tile->isEmpty())
+        return false;
+    {
         // MapView collects static tiles in ascending diagonal order. Its reverse
         // batch path is only used when a neighboring tile has a walking creature;
         // house previews are static and must retain the normal ascending order.
@@ -563,4 +565,5 @@ void UIHousePreview::addPreviewTile(const int index, const std::vector<int>& ite
         const auto insertionPoint = std::lower_bound(m_tiles.begin(), m_tiles.end(), tile, tileOrder);
         m_tiles.insert(insertionPoint, std::move(tile));
     }
+    return true;
 }

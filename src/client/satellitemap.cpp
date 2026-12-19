@@ -181,12 +181,12 @@ int SatelliteMap::loadFloors(const std::string& dir, const int floorMin, const i
         if (sf.isSatellite) {
             if (m_chunks.count(sf.key))
                 continue;
-            m_chunks[sf.key] = ChunkInfo{ sf.path, sf.originX, sf.originY, sf.width, sf.height, nullptr };
+            m_chunks[sf.key] = ChunkInfo{ sf.path, sf.originX, sf.originY, sf.width, sf.height, nullptr, false, sf.key.lod, sf.nativeExtent };
             m_index[sf.key.floor * 100 + sf.key.lod].push_back(sf.key);
         } else {
             if (m_mmChunks.count(sf.key))
                 continue;
-            m_mmChunks[sf.key] = ChunkInfo{ sf.path, sf.originX, sf.originY, sf.width, sf.height, nullptr };
+            m_mmChunks[sf.key] = ChunkInfo{ sf.path, sf.originX, sf.originY, sf.width, sf.height, nullptr, false, sf.key.lod, sf.nativeExtent };
             m_mmIndex[sf.key.floor * 100 + sf.key.lod].push_back(sf.key);
         }
         ++count;
@@ -208,7 +208,14 @@ void SatelliteMap::buildFileCache(const std::string& dir)
 
     const auto files = g_resources.listDirectoryFiles(dir, /*fullPath=*/false);
     std::unordered_map<std::string, MapOrigin> origins;
-    const bool hasNativeOrigins = readMapOrigins(dir, origins);
+    // The map index is optional: a file that exists but cannot be read falls back to the filenames.
+    bool hasNativeOrigins = false;
+    try {
+        hasNativeOrigins = readMapOrigins(dir, origins);
+    } catch (const std::exception& e) {
+        g_logger.warning("SatelliteMap: ignoring unreadable map index in '{}': {}", dir, e.what());
+        origins.clear();
+    }
 
     for (const auto& name : files) {
         if (name.find(".bmp.lzma") == std::string::npos)
@@ -245,7 +252,7 @@ void SatelliteMap::buildFileCache(const std::string& dir)
             height = it->second.height;
         }
         m_fileCache.push_back({ { lod, posX, posY, floor }, dir + "/" + name, originX, originY,
-                                width, height, p == PREFIX_SATELLITE });
+                                width, height, p == PREFIX_SATELLITE, hasNativeOrigins });
     }
 
     g_logger.debug("SatelliteMap: scanned {} chunk files from '{}'", m_fileCache.size(), dir);
@@ -344,6 +351,7 @@ void SatelliteMap::draw(const Rect& screenRect, const Position& cameraPos, float
                         g_logger.warning("SatelliteMap: failed to load chunk '{}'", info.path);
                         continue;
                     }
+                    fitChunkExtent(info);
                 }
 
                 const float actualW = info.width * scale;
@@ -425,6 +433,7 @@ void SatelliteMap::drawStaticMinimap(const Rect& screenRect, const Position& cam
                     g_logger.warning("SatelliteMap: failed to load minimap chunk '{}'", info.path);
                     continue;
                 }
+                fitChunkExtent(info);
             }
 
             const float actualW = info.width * scale;
@@ -492,6 +501,16 @@ int SatelliteMap::pickLod(const float scale)
     if (tilesPerPixel <= 0.5f) return 16;
     if (tilesPerPixel <= 1.0f) return 32;
     return 64;
+}
+
+// A chunk placed from its filename covers what its image holds: a clipped image at the map edge
+// must not be stretched over the full nominal chunk.
+void SatelliteMap::fitChunkExtent(ChunkInfo& info)
+{
+    if (info.nativeExtent || !info.texture)
+        return;
+    info.width = info.texture->getWidth() * info.lod / 32;
+    info.height = info.texture->getHeight() * info.lod / 32;
 }
 
 TexturePtr SatelliteMap::loadChunkTexture(const std::string& path)

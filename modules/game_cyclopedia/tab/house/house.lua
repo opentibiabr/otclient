@@ -13,6 +13,13 @@ local refreshBidAvailability
 
 local pendingHouseActions = {}
 
+-- House assets are optional: a missing or unreadable file falls back instead of raising.
+local function readOptionalFile(path)
+    if not g_resources.fileExists(path) then return nil end
+    local ok, data = pcall(g_resources.readFileContents, path)
+    return ok and data or nil
+end
+
 local function houseText(_, fallback)
     return fallback
 end
@@ -122,7 +129,8 @@ local function finishHouseAction(action, houseId)
 end
 
 local function sendHouseAction(action, houseId, timestamp, value, name)
-    if not g_game.isOnline() then return false end
+    -- isOnline stays true while dead, when the sender drops the request without sending it.
+    if not g_game.isOnline() or g_game.isDead() then return false end
     local key = houseActionKey(action, houseId)
     if pendingHouseActions[key] then return false end
     local pending = {}
@@ -351,7 +359,8 @@ local function indexHouseMap(data)
         if field == 1 then
             if wire ~= 2 or not isValidProto(entry) then return nil end
             local id = findProtoInteger(entry, 1)
-            if not id or id < 1 or id > 0xffffffff or entries[id] or not findProtoValue(entry, 2) then
+            local area = findProtoValue(entry, 2)
+            if not id or id < 1 or id > 0xffffffff or entries[id] or not area or #area == 0 then
                 return nil
             end
             entries[id] = entry
@@ -368,7 +377,7 @@ local function loadHouseMapData()
     houseMapData, houseMapKey = nil, key
     local directory = string.format("/data/things/%d", g_game.getClientVersion())
     local function tryPath(path)
-        local entries = indexHouseMap(g_resources.readFileContents(path))
+        local entries = indexHouseMap(readOptionalFile(path))
         if entries then
             houseMapData = { entries = entries }
             return true
@@ -379,7 +388,7 @@ local function loadHouseMapData()
     -- continue to the version catalog and then the packaged files.
     local bases = { directory }
     for _, base in ipairs(bases) do
-        local catalog = g_resources.readFileContents(base .. "/catalog-content.json")
+        local catalog = readOptionalFile(base .. "/catalog-content.json")
         local ok, entries = pcall(function() return json.decode(catalog or "") end)
         if ok and type(entries) == "table" then
             for _, entry in ipairs(entries) do
@@ -409,13 +418,13 @@ loadNativeHouseCatalog = function()
     local versionDirectory = string.format("/data/things/%d", version)
     local directories = { versionDirectory }
     for _, directory in ipairs(directories) do
-        local catalog = g_resources.readFileContents(directory .. "/catalog-content.json")
+        local catalog = readOptionalFile(directory .. "/catalog-content.json")
         local ok, entries = pcall(function() return json.decode(catalog or "") end)
         if ok and type(entries) == "table" then
             for _, entry in ipairs(entries) do
-                if entry.type == "staticdata" and type(entry.file) == "string" and
+                if type(entry) == "table" and entry.type == "staticdata" and type(entry.file) == "string" and
                     entry.file:match("^staticdata[%w%-_]*%.dat$") then
-                    local data = g_resources.readFileContents(directory .. "/" .. entry.file)
+                    local data = readOptionalFile(directory .. "/" .. entry.file)
                     if data and #data > 0 then
                         local candidate, positions = {}, {}
                         local position, valid = 1, true
@@ -500,10 +509,15 @@ local function renderHousePreview(houseId)
     end
 
     local floorTileCount = area.width * area.height
+    local drawn = false
     for index, tile in pairs(area.tiles) do
         local floorIndex = math.floor(index / floorTileCount)
         local floor = area.z + floorIndex
-        preview:addPreviewTile(index, tile.ids, tile.subTypes, tile.subTypeKinds, floor)
+        if preview:addPreviewTile(index, tile.ids, tile.subTypes, tile.subTypeKinds, floor) then drawn = true end
+    end
+    if not drawn then
+        preview:clearPreview()
+        return false
     end
     preview:fitPreview()
     return true
@@ -524,6 +538,18 @@ end
 -- Use the same world anchor as the preview when opening the map.
 local function getHouseMapPosition(houseId)
     return getHousePositions()[houseId]
+end
+
+-- Character data must not leak into the next session's first render
+function Cyclopedia.resetHouseSession()
+    Cyclopedia.House.Data = {}
+    Cyclopedia.House.lastSelectedHouse = nil
+    Cyclopedia.House.lastSelectedId = nil
+    Cyclopedia.House.bankBalanceKnown = false
+    for key, pending in pairs(pendingHouseActions) do
+        if pending.event then removeEvent(pending.event) end
+        pendingHouseActions[key] = nil
+    end
 end
 
 function Cyclopedia.showHouseOnMap()
@@ -856,7 +882,12 @@ function Cyclopedia.houseMessage(houseId, action, result, hasBidResult)
         message = reason and tr(reason) or string.format("House action failed (code %d).", result)
     end
 
-    if UI and not UI:isDestroyed() then
+    -- A late reply for another house must not discard the form the player is filling in
+    local selectedId = Cyclopedia.House.lastSelectedId
+    local formIsThisHouse = selectedId == nil or selectedId == houseId
+    if UI and not UI:isDestroyed() and not formIsThisHouse then
+        if result == 0 or (action == 1 and result == 1 and hasBidResult ~= false) then requestHouseList(Cyclopedia.House.lastTown) end
+    elseif UI and not UI:isDestroyed() then
         UI.bidArea:setVisible(false)
         UI.moveOutArea:setVisible(false)
         UI.transferArea:setVisible(false)
@@ -1204,6 +1235,13 @@ function Cyclopedia.transferHouse()
                 confirmWindow = nil
             end
 
+            -- The server save may have passed while the confirmation was open
+            local currentDeadline = getHouseTransferDeadline()
+            if timestemp <= os.time() or not currentDeadline or timestemp > currentDeadline then
+                displayErrorBox(tr("Transfer House"), tr("The selected date has expired. Please choose another date."))
+                return
+            end
+
             sendHouseAction(3, house.id, timestemp, tonumber(value), transfer)
 
             UI.TopBase.StatesOption:setOption("All States", true)
@@ -1300,6 +1338,13 @@ function Cyclopedia.moveOutHouse()
             if confirmWindow then
                 confirmWindow:destroy()
                 confirmWindow = nil
+            end
+
+            -- The server save may have passed while the confirmation was open
+            local currentDeadline = getHouseTransferDeadline()
+            if timestemp <= os.time() or not currentDeadline or timestemp > currentDeadline then
+                displayErrorBox(tr("Move Out"), tr("The selected date has expired. Please choose another date."))
+                return
             end
 
             sendHouseAction(2, house.id, timestemp, 0, "")
@@ -1510,6 +1555,7 @@ function Cyclopedia.bidHouse(widget)
         end
         local player = g_game.getLocalPlayer()
         if not player then return true end
+        if not Cyclopedia.House.bankBalanceKnown then return true end
         local balance = player:getResourceBalance(ResourceTypes.BANK_BALANCE)
         return balance == nil or value <= balance + ownLimit
     end
@@ -1870,6 +1916,9 @@ function Cyclopedia.selectTown(widget, text, type)
     end
     Cyclopedia.House.lastTown = name
     if not Cyclopedia.House.suppressTownRequest then
+        -- Rows of the previous town must not stay usable while the new list loads
+        Cyclopedia.House.Data = {}
+        if UI and not UI:isDestroyed() then UI.ListBase.AuctionList:destroyChildren() end
         requestHouseList(name)
     end
 end

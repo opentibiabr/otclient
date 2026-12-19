@@ -307,6 +307,7 @@ end
 
 function controllerCyclopedia:onGameEnd()
     hide()
+    if Cyclopedia.resetHouseSession then Cyclopedia.resetHouseSession() end
     
     if Cyclopedia.saveTrackerFilters then
         Cyclopedia.saveTrackerFilters("bestiary")
@@ -467,7 +468,11 @@ function SelectWindow(type, isBackButtonPress)
     end
 end
 
-function Cyclopedia.onResourcesBalanceChange()
+function Cyclopedia.onResourcesBalanceChange(_, _, resourceType)
+    -- An unreported balance reads as 0, so house bids trust it only once the server sent it
+    if Cyclopedia.House and ResourceTypes and resourceType == ResourceTypes.BANK_BALANCE then
+        Cyclopedia.House.bankBalanceKnown = true
+    end
     if Cyclopedia.refreshHouseBidAvailability then Cyclopedia.refreshHouseBidAvailability() end
     if not controllerCyclopedia.ui or not controllerCyclopedia.ui:isVisible() then
         return
