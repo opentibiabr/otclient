@@ -39,6 +39,7 @@ public:
 
     void onAddInMapView();
     void draw(const MapPosInfo& mapRect, const Point& dest, int flags, LightView* lightView = nullptr);
+    void drawPreview(const Point& dest, int flags);
     void drawLight(const MapPosInfo& mapRect, const Point& dest, LightView* lightView);
 
     void clean();
@@ -47,6 +48,8 @@ public:
     void removeWalkingCreature(const CreaturePtr& creature);
 
     void addThing(const ThingPtr& thing, int stackPos);
+    // Static preview tiles must not emit live-map events.
+    void addPreviewThing(const ThingPtr& thing);
     bool removeThing(ThingPtr thing);
     ThingPtr getThing(int stackPos);
     EffectPtr getEffect(uint16_t id) const;
@@ -161,6 +164,7 @@ public:
     bool canShoot(int distance);
 
 private:
+    void addThingInternal(const ThingPtr& thing, int stackPos, bool preview);
     void updateThingStackPos();
     void drawTop(const Point& dest, int flags, bool forceDraw, uint8_t drawElevation);
     void drawCreature(const MapPosInfo& mapRect, const Point& dest, int flags, bool forceDraw, uint8_t drawElevation, LightView* lightView = nullptr);

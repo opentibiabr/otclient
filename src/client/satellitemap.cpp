@@ -29,6 +29,7 @@
 #include <framework/graphics/image.h>
 #include <framework/graphics/texture.h>
 
+#include <nlohmann/json.hpp>
 #include <lzma.h>
 
 SatelliteMap g_satelliteMap;
@@ -36,6 +37,118 @@ SatelliteMap g_satelliteMap;
 static constexpr std::string_view PREFIX_SATELLITE = "satellite";
 static constexpr std::string_view PREFIX_MINIMAP   = "minimap";
 static constexpr int SURFACE_FLOOR = 7;
+
+namespace {
+struct MapField {
+    unsigned number = 0;
+    uint64_t integer = 0;
+    std::string_view bytes;
+};
+
+bool readMapVarint(std::string_view& data, uint64_t& value)
+{
+    value = 0;
+    for (unsigned shift = 0; shift < 64 && !data.empty(); shift += 7) {
+        const auto byte = static_cast<uint8_t>(data.front());
+        data.remove_prefix(1);
+        if (shift == 63 && byte > 1)
+            return false;
+        value |= uint64_t(byte & 0x7f) << shift;
+        if (!(byte & 0x80))
+            return true;
+    }
+    return false;
+}
+
+bool readMapField(std::string_view& data, MapField& field)
+{
+    uint64_t tag, length;
+    field = {};
+    if (!readMapVarint(data, tag) || (tag >> 3) == 0 || (tag >> 3) > 0x1fffffff)
+        return false;
+    field.number = static_cast<unsigned>(tag >> 3);
+    switch (tag & 7) {
+    case 0: return readMapVarint(data, field.integer);
+    case 1: length = 8; break;
+    case 2:
+        if (!readMapVarint(data, length))
+            return false;
+        break;
+    case 5: length = 4; break;
+    default: return false;
+    }
+    if (length > data.size())
+        return false;
+    field.bytes = data.substr(0, static_cast<size_t>(length));
+    data.remove_prefix(static_cast<size_t>(length));
+    return true;
+}
+
+struct MapOrigin { int x = 0, y = 0, floor = -1, width = 0, height = 0; };
+
+// The native map index stores the exact world origin for each image. The
+// numeric identifiers in image filenames do not encode that origin.
+bool readMapOrigins(const std::string& dir, std::unordered_map<std::string, MapOrigin>& origins)
+{
+    const std::string catalogPath = dir + "/catalog-content.json";
+    if (!g_resources.fileExists(catalogPath))
+        return false;
+    const auto catalog = nlohmann::json::parse(g_resources.readFileContents(catalogPath), nullptr, false);
+    if (!catalog.is_array())
+        return false;
+    std::string mapFile;
+    for (const auto& entry : catalog) {
+        if (entry.is_object() && entry.contains("type") && entry["type"] == "map" &&
+            entry.contains("file") && entry["file"].is_string()) {
+            mapFile = entry["file"].get<std::string>();
+            break;
+        }
+    }
+    if (mapFile.empty() || mapFile.find_first_of("/\\") != std::string::npos ||
+        !g_resources.fileExists(dir + "/" + mapFile))
+        return false;
+    const std::string contents = g_resources.readFileContents(dir + "/" + mapFile);
+    std::string_view data(contents);
+    std::unordered_map<std::string, MapOrigin> parsed;
+    MapField field;
+    while (!data.empty()) {
+        if (!readMapField(data, field))
+            return false;
+        if (field.number != 3 || field.bytes.empty())
+            continue;
+        std::string_view entry = field.bytes, position;
+        std::string name;
+        uint64_t kind = 0;
+        MapField part;
+        MapOrigin origin;
+        while (!entry.empty()) {
+            if (!readMapField(entry, part))
+                return false;
+            if (part.number == 1) kind = part.integer;
+            else if (part.number == 2) position = part.bytes;
+            else if (part.number == 3) name.assign(part.bytes);
+            else if (part.number == 4 && part.integer <= 65535) origin.width = static_cast<int>(part.integer);
+            else if (part.number == 5 && part.integer <= 65535) origin.height = static_cast<int>(part.integer);
+        }
+        if ((kind != 1 && kind != 2) || name.empty() || position.empty())
+            continue;
+        while (!position.empty()) {
+            if (!readMapField(position, part) || part.integer > 65535)
+                return false;
+            if (part.number == 1) origin.x = static_cast<int>(part.integer);
+            else if (part.number == 2) origin.y = static_cast<int>(part.integer);
+            else if (part.number == 3) origin.floor = static_cast<int>(part.integer);
+        }
+        if (origin.floor < 0 || origin.floor > 15 || origin.width <= 0 || origin.height <= 0 ||
+            !parsed.emplace(name, origin).second)
+            return false;
+    }
+    if (parsed.empty())
+        return false;
+    origins = std::move(parsed);
+    return true;
+}
+}
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -68,12 +181,12 @@ int SatelliteMap::loadFloors(const std::string& dir, const int floorMin, const i
         if (sf.isSatellite) {
             if (m_chunks.count(sf.key))
                 continue;
-            m_chunks[sf.key] = ChunkInfo{ sf.path, nullptr };
+            m_chunks[sf.key] = ChunkInfo{ sf.path, sf.originX, sf.originY, sf.width, sf.height, nullptr, false, sf.key.lod, sf.nativeExtent };
             m_index[sf.key.floor * 100 + sf.key.lod].push_back(sf.key);
         } else {
             if (m_mmChunks.count(sf.key))
                 continue;
-            m_mmChunks[sf.key] = ChunkInfo{ sf.path, nullptr };
+            m_mmChunks[sf.key] = ChunkInfo{ sf.path, sf.originX, sf.originY, sf.width, sf.height, nullptr, false, sf.key.lod, sf.nativeExtent };
             m_mmIndex[sf.key.floor * 100 + sf.key.lod].push_back(sf.key);
         }
         ++count;
@@ -94,6 +207,15 @@ void SatelliteMap::buildFileCache(const std::string& dir)
     m_fileCacheDir = dir;
 
     const auto files = g_resources.listDirectoryFiles(dir, /*fullPath=*/false);
+    std::unordered_map<std::string, MapOrigin> origins;
+    // The map index is optional: a file that exists but cannot be read falls back to the filenames.
+    bool hasNativeOrigins = false;
+    try {
+        hasNativeOrigins = readMapOrigins(dir, origins);
+    } catch (const std::exception& e) {
+        g_logger.warning("SatelliteMap: ignoring unreadable map index in '{}': {}", dir, e.what());
+        origins.clear();
+    }
 
     for (const auto& name : files) {
         if (name.find(".bmp.lzma") == std::string::npos)
@@ -116,7 +238,21 @@ void SatelliteMap::buildFileCache(const std::string& dir)
         if (floor < 0 || floor > 15)
             continue;
 
-        m_fileCache.push_back({ { lod, posX, posY, floor }, dir + "/" + name, p == PREFIX_SATELLITE });
+        int originX = posX * 32;
+        int originY = posY * 32;
+        int width = 512 * lod / 32;
+        int height = width;
+        if (hasNativeOrigins) {
+            const auto it = origins.find(name);
+            if (it == origins.end() || it->second.floor != floor)
+                continue;
+            originX = it->second.x;
+            originY = it->second.y;
+            width = it->second.width;
+            height = it->second.height;
+        }
+        m_fileCache.push_back({ { lod, posX, posY, floor }, dir + "/" + name, originX, originY,
+                                width, height, p == PREFIX_SATELLITE, hasNativeOrigins });
     }
 
     g_logger.debug("SatelliteMap: scanned {} chunk files from '{}'", m_fileCache.size(), dir);
@@ -132,7 +268,7 @@ void SatelliteMap::clear()
     m_fileCacheDir.clear();
 }
 
-void SatelliteMap::draw(const Rect& screenRect, const Position& cameraPos, float scale, const Color& color, float floorSeparatorOpacity)
+void SatelliteMap::draw(const Rect& screenRect, const Position& cameraPos, float scale, const Color& color, float floorSeparatorOpacity, const PointF& offset, const bool projectFloors)
 {
     if (screenRect.isEmpty() || m_chunks.empty())
         return;
@@ -146,7 +282,7 @@ void SatelliteMap::draw(const Rect& screenRect, const Position& cameraPos, float
     background.setAlpha(background.aF() * color.aF());
     g_drawPool.addFilledRect(screenRect, background);
 
-    const Point screenCenter = screenRect.center();
+    const PointF screenCenter = PointF(screenRect.center().x, screenRect.center().y) + offset;
 
     // Composite floors from the surface (floor 7) down to the target floor.
     // Floor 7 is the solid base; higher floors (lower z) paint structures on top
@@ -180,18 +316,19 @@ void SatelliteMap::draw(const Rect& screenRect, const Position& cameraPos, float
             if (it == m_index.end())
                 continue;
 
-            // Tiles covered per chunk: 512 px × (lod/32) tiles/px
-            const float chunkTiles = 512.f * (static_cast<float>(lod) / 32.f);
-
+            // Use a full-size extent for the cheap visibility check. Edge chunks
+            // may be smaller; their exact extent is calculated after loading.
             for (const ChunkKey& key : it->second) {
                 // Compute screen rect first — skip off-screen chunks before loading texture.
-                const float tileOx = static_cast<float>(key.posX) * 32.f;
-                const float tileOy = static_cast<float>(key.posY) * 32.f;
+                const ChunkInfo& placement = m_chunks.at(key);
+                const float tileOx = static_cast<float>(placement.originX);
+                const float tileOy = static_cast<float>(placement.originY);
 
-                const float screenLeft = screenCenter.x + (tileOx - cameraPos.x) * scale;
-                const float screenTop  = screenCenter.y + (tileOy - cameraPos.y) * scale;
-                const float screenW    = chunkTiles * scale;
-                const float screenH    = chunkTiles * scale;
+                const float floorOffset = projectFloors ? static_cast<float>(floor - targetFloor) : 0.f;
+                const float screenLeft = screenCenter.x + (tileOx - cameraPos.x + floorOffset) * scale;
+                const float screenTop  = screenCenter.y + (tileOy - cameraPos.y + floorOffset) * scale;
+                const float screenW    = placement.width * scale;
+                const float screenH    = placement.height * scale;
 
                 const Rect dest(
                     static_cast<int>(std::floor(screenLeft)),
@@ -214,9 +351,20 @@ void SatelliteMap::draw(const Rect& screenRect, const Position& cameraPos, float
                         g_logger.warning("SatelliteMap: failed to load chunk '{}'", info.path);
                         continue;
                     }
+                    fitChunkExtent(info);
                 }
 
-                g_drawPool.addTexturedRect(dest, info.texture, Rect(0, 0, 512, 512));
+                const float actualW = info.width * scale;
+                const float actualH = info.height * scale;
+                const Rect actualDest(
+                    static_cast<int>(std::floor(screenLeft)),
+                    static_cast<int>(std::floor(screenTop)),
+                    static_cast<int>(std::ceil(actualW)),
+                    static_cast<int>(std::ceil(actualH))
+                );
+                if (actualDest.intersects(screenRect))
+                    g_drawPool.addTexturedRect(actualDest, info.texture,
+                                               Rect(0, 0, info.texture->getWidth(), info.texture->getHeight()));
             }
         }
 
@@ -226,7 +374,7 @@ void SatelliteMap::draw(const Rect& screenRect, const Position& cameraPos, float
     g_drawPool.setClipRect(oldClipRect);
 }
 
-void SatelliteMap::drawStaticMinimap(const Rect& screenRect, const Position& cameraPos, float scale, const Color& color)
+void SatelliteMap::drawStaticMinimap(const Rect& screenRect, const Position& cameraPos, float scale, const Color& color, const PointF& offset)
 {
     if (screenRect.isEmpty() || m_mmChunks.empty())
         return;
@@ -240,7 +388,7 @@ void SatelliteMap::drawStaticMinimap(const Rect& screenRect, const Position& cam
     background.setAlpha(background.aF() * color.aF());
     g_drawPool.addFilledRect(screenRect, background);
 
-    const Point screenCenter = screenRect.center();
+    const PointF screenCenter = PointF(screenRect.center().x, screenRect.center().y) + offset;
     const int floor = cameraPos.z;
 
     // Single-floor rendering — coarser LOD first so finer detail paints on top.
@@ -255,16 +403,15 @@ void SatelliteMap::drawStaticMinimap(const Rect& screenRect, const Position& cam
         if (it == m_mmIndex.end())
             continue;
 
-        const float chunkTiles = 512.f * (static_cast<float>(lod) / 32.f);
-
         for (const ChunkKey& key : it->second) {
-            const float tileOx = static_cast<float>(key.posX) * 32.f;
-            const float tileOy = static_cast<float>(key.posY) * 32.f;
+            const ChunkInfo& placement = m_mmChunks.at(key);
+            const float tileOx = static_cast<float>(placement.originX);
+            const float tileOy = static_cast<float>(placement.originY);
 
             const float screenLeft = screenCenter.x + (tileOx - cameraPos.x) * scale;
             const float screenTop  = screenCenter.y + (tileOy - cameraPos.y) * scale;
-            const float screenW    = chunkTiles * scale;
-            const float screenH    = chunkTiles * scale;
+            const float screenW    = placement.width * scale;
+            const float screenH    = placement.height * scale;
 
             const Rect dest(
                 static_cast<int>(std::floor(screenLeft)),
@@ -286,9 +433,20 @@ void SatelliteMap::drawStaticMinimap(const Rect& screenRect, const Position& cam
                     g_logger.warning("SatelliteMap: failed to load minimap chunk '{}'", info.path);
                     continue;
                 }
+                fitChunkExtent(info);
             }
 
-            g_drawPool.addTexturedRect(dest, info.texture, Rect(0, 0, 512, 512));
+            const float actualW = info.width * scale;
+            const float actualH = info.height * scale;
+            const Rect actualDest(
+                static_cast<int>(std::floor(screenLeft)),
+                static_cast<int>(std::floor(screenTop)),
+                static_cast<int>(std::ceil(actualW)),
+                static_cast<int>(std::ceil(actualH))
+            );
+            if (actualDest.intersects(screenRect))
+                g_drawPool.addTexturedRect(actualDest, info.texture,
+                                           Rect(0, 0, info.texture->getWidth(), info.texture->getHeight()));
         }
     }
 
@@ -345,6 +503,16 @@ int SatelliteMap::pickLod(const float scale)
     return 64;
 }
 
+// A chunk placed from its filename covers what its image holds: a clipped image at the map edge
+// must not be stretched over the full nominal chunk.
+void SatelliteMap::fitChunkExtent(ChunkInfo& info)
+{
+    if (info.nativeExtent || !info.texture)
+        return;
+    info.width = info.texture->getWidth() * info.lod / 32;
+    info.height = info.texture->getHeight() * info.lod / 32;
+}
+
 TexturePtr SatelliteMap::loadChunkTexture(const std::string& path)
 {
     std::string fileData;
@@ -363,8 +531,10 @@ TexturePtr SatelliteMap::loadChunkTexture(const std::string& path)
     if (!image)
         return nullptr;
 
-    if (image->getWidth() != 512 || image->getHeight() != 512) {
-        g_logger.error("SatelliteMap: chunk '{}' has unexpected size {}x{} (expected 512x512), skipping",
+    // Files clipped at the edge of the exported map are valid partial chunks.
+    // Reject only impossible dimensions; draw() uses the actual image extent.
+    if (image->getWidth() <= 0 || image->getHeight() <= 0 || image->getWidth() > 512 || image->getHeight() > 512) {
+        g_logger.error("SatelliteMap: chunk '{}' has invalid size {}x{} (maximum 512x512), skipping",
                        path, image->getWidth(), image->getHeight());
         return nullptr;
     }

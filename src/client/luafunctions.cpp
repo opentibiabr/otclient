@@ -54,6 +54,7 @@
 #include "thingtype.h"
 #include "uigraph.h"
 #include "uimap.h"
+#include "uihousepreview.h"
 #include "uimapanchorlayout.h"
 #include "uiminimap.h"
 #include "uiprogressrect.h"
@@ -1199,6 +1200,22 @@ void Client::registerLuaFunctions()
     g_lua.bindClassMemberFunction<UIMap>("setLimitVisibleDimension", &UIMap::setLimitVisibleDimension);
     g_lua.bindClassMemberFunction<UIMap>("setDrawManaBar", &UIMap::setDrawManaBar);
     g_lua.bindClassMemberFunction<UIMap>("setKeepAspectRatio", &UIMap::setKeepAspectRatio);
+    g_lua.registerClass<UIHousePreview, UIWidget>();
+    g_lua.bindClassStaticFunction<UIHousePreview>("create", [] { return std::make_shared<UIHousePreview>(); });
+    g_lua.bindClassMemberFunction<UIHousePreview>("clearPreview", &UIHousePreview::clearPreview);
+    g_lua.bindClassMemberFunction<UIHousePreview>("setPreviewSize", &UIHousePreview::setPreviewSize);
+    g_lua.bindClassMemberFunction<UIHousePreview>("setPreviewMapPosition", &UIHousePreview::setPreviewMapPosition);
+    g_lua.bindClassMemberFunction<UIHousePreview>("setPreviewCameraPosition", &UIHousePreview::setPreviewCameraPosition);
+    g_lua.bindClassMemberFunction<UIHousePreview>("fitPreview", &UIHousePreview::fitPreview);
+    g_lua.bindClassMemberFunction<UIHousePreview>("centerPreviewOnTiles", &UIHousePreview::centerPreviewOnTiles);
+    g_lua.bindClassMemberFunction<UIHousePreview>("setPreviewFloor", &UIHousePreview::setPreviewFloor);
+    g_lua.bindClassMemberFunction<UIHousePreview>("getPreviewFloor", &UIHousePreview::getPreviewFloor);
+    g_lua.bindClassMemberFunction<UIHousePreview>("changePreviewZoom", &UIHousePreview::changePreviewZoom);
+    g_lua.bindClassMemberFunction<UIHousePreview>("panPreview", &UIHousePreview::panPreview);
+    g_lua.bindClassMemberFunction<UIHousePreview>("panPreviewPixels", &UIHousePreview::panPreviewPixels);
+    g_lua.bindClassMemberFunction<UIHousePreview>("centerPreview", &UIHousePreview::centerPreview);
+    g_lua.bindClassMemberFunction<UIHousePreview>("resetPreviewNavigation", &UIHousePreview::resetPreviewNavigation);
+    g_lua.bindClassMemberFunction<UIHousePreview>("addPreviewTile", &UIHousePreview::addPreviewTile);
     g_lua.bindClassMemberFunction<UIMap>("setShader", static_cast<void (UIMap::*)(std::string_view, float, float)>(&UIMap::setShader));
     g_lua.bindClassMemberFunction<UIMap>("getShader", &UIMap::getShader);
     g_lua.bindClassMemberFunction<UIMap>("getNextShader", &UIMap::getNextShader);

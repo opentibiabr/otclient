@@ -29,7 +29,8 @@
 
 // Manages Cyclopedia Map satellite/surface view image chunks.
 // Assets are .bmp.lzma files (CIP format): 32-byte proprietary header +
-// standard LZMA-alone stream decoding to a 512x512 Windows BMP.
+// standard LZMA-alone stream decoding to a Windows BMP (up to 512x512;
+// chunks clipped at map edges can be smaller).
 //
 // File naming: {prefix}-{lod}-{posX}-{posY}-{floor}-{hash}.bmp.lzma
 //   prefix : "satellite" or "minimap"
@@ -37,8 +38,7 @@
 //            LOD-16 → 0.5 tiles/px, 256-tile chunks (finest)
 //            LOD-32 → 1.0 tiles/px, 512-tile chunks
 //            LOD-64 → 2.0 tiles/px, 1024-tile chunks (coarsest)
-//   posX   : chunk X origin in map-block units (tile / 32)
-//   posY   : chunk Y origin in map-block units (tile / 32)
+//   posX/Y : file identifiers; exact world origins come from map-*.dat
 //   floor  : Tibia floor index (0-15); surface = 7
 class SatelliteMap
 {
@@ -61,7 +61,7 @@ public:
     // Chunks are loaded from disk on first use and cached.
     // floorSeparatorOpacity: 1.0 = all composite floors fully visible (default),
     //                        0.0 = only the target floor is rendered.
-    void draw(const Rect& screenRect, const Position& cameraPos, float scale, const Color& color, float floorSeparatorOpacity = 1.0f);
+    void draw(const Rect& screenRect, const Position& cameraPos, float scale, const Color& color, float floorSeparatorOpacity = 1.0f, const PointF& offset = {}, bool projectFloors = false);
 
     // Returns true if at least one satellite chunk exists for the given floor.
     bool hasChunksForFloor(int floor) const;
@@ -75,7 +75,7 @@ public:
 
     // Draws the static minimap (Map View) for a single floor onto screenRect.
     // Falls back gracefully when no chunks exist for that floor.
-    void drawStaticMinimap(const Rect& screenRect, const Position& cameraPos, float scale, const Color& color);
+    void drawStaticMinimap(const Rect& screenRect, const Position& cameraPos, float scale, const Color& color, const PointF& offset = {});
 
 private:
     struct ChunkKey
@@ -103,12 +103,17 @@ private:
     struct ChunkInfo
     {
         std::string path;
+        int originX, originY, width, height;
         TexturePtr  texture;    // nullptr until first successful load
         bool        loadFailed{ false }; // set on first load failure; skips retries
+        int         lod{ 32 };
+        bool        nativeExtent{ true }; // false: the extent was guessed from the filename
     };
 
     // Selects the best LOD for a given scale (pixels per tile).
     static int pickLod(float scale);
+    // Sizes a filename-placed chunk to its decoded image once the texture is loaded.
+    static void fitChunkExtent(ChunkInfo& info);
 
     // Loads and decompresses a single chunk file, returning its texture.
     // Returns nullptr on failure (file missing, corrupt, etc.).
@@ -135,7 +140,7 @@ private:
 
     // File-scan cache: built once per directory, reused by every loadFloors() call.
     // isSatellite=true → satellite-* file; false → minimap-* file.
-    struct ScannedFile { ChunkKey key; std::string path; bool isSatellite; };
+    struct ScannedFile { ChunkKey key; std::string path; int originX, originY, width, height; bool isSatellite; bool nativeExtent; };
     std::vector<ScannedFile> m_fileCache;
     std::string              m_fileCacheDir;
 };

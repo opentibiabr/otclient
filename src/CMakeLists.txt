@@ -447,6 +447,7 @@ set(SOURCE_FILES
         client/uieffect.cpp
         client/uimissile.cpp
         client/uimap.cpp
+        client/uihousepreview.cpp
         client/uimapanchorlayout.cpp
         client/uiminimap.cpp
         client/uiprogressrect.cpp

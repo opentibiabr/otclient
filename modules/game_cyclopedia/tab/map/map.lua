@@ -358,6 +358,19 @@ function Cyclopedia.setZoom(zoom)
     end
 end
 
+-- Used by Houses > Show on map: look at the house without moving the player cross
+function Cyclopedia.centerMapOnHouse(position)
+    if not UI or not UI.MapBase or not position then
+        return
+    end
+    local minimapWidget = UI.MapBase.minimap
+    minimapWidget:setCameraPosition({ x = position.x, y = position.y, z = position.z })
+    virtualFloor = position.z
+    ensureViewFloorsLoaded()
+    refreshVirtualFloors()
+    updateViewMode()
+end
+
 function Cyclopedia.downLayer()
     if virtualFloor == 15 then
         return

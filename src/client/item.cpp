@@ -126,6 +126,11 @@ ItemPtr Item::clone()
 
 void Item::updatePatterns()
 {
+    updatePatterns(getTile().get());
+}
+
+void Item::updatePatterns(const Tile* tile)
+{
     m_numPatternX = m_numPatternY =
         m_numPatternZ = 0;
 
@@ -157,7 +162,6 @@ void Item::updatePatterns()
             m_numPatternY = 1;
         }
     } else if (isHangable()) {
-        const auto& tile = getTile();
         if (tile) {
             if (tile->mustHookSouth())
                 m_numPatternX = numPatternX >= 2 ? 1 : 0;

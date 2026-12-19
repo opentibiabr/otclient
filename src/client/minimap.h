@@ -88,7 +88,8 @@ public:
 
     void clean();
 
-    void draw(const Rect& screenRect, const Position& mapCenter, float scale, const Color& color);
+    // offset shifts the map content by a sub-tile amount; the background and clip stay on screenRect
+    void draw(const Rect& screenRect, const Position& mapCenter, float scale, const Color& color, const Point& offset = {});
     Point getTilePoint(const Position& pos, const Rect& screenRect, const Position& mapCenter, float scale);
     Position getTilePosition(const Point& point, const Rect& screenRect, const Position& mapCenter, float scale);
     Rect getTileRect(const Position& pos, const Rect& screenRect, const Position& mapCenter, float scale);
